@@ -2,4 +2,4 @@ faster-whisper==1.2.1
 ctranslate2==4.9.3
 numpy==2.5.5
 onnxruntime==1.32.0
-PyAudioWPatch==0.2.12.9
+PyAudioWPatch==0.2.12.9; sys_platform == "win32"

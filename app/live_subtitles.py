@@ -10,10 +10,10 @@ How it works
   3. Shows the text in a small always-on-top bar you can move and resize, and
      saves a timestamped transcript to Documents\\Subtitles.
 
-Only the LoopbackCapture class is Windows-specific. A macOS version would
-replace it with a capture class for BlackHole or ScreenCaptureKit audio.
+Sound capture is the main platform-specific part: LoopbackCapture on Windows,
+MacCapture (with the Swift helper in mac/) on macOS 14+.
 
-Run with "Start Subtitles.bat". Options for testing:
+On Windows, run with "Start Subtitles.bat". Options for testing:
   --test-audio FILE.wav   use a WAV file instead of the speakers
   --headless              no window, print subtitles to the console
   --threads N             CPU threads (simulate a slower laptop)
@@ -31,6 +31,7 @@ import math
 import os
 import queue
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -40,8 +41,13 @@ import wave
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(APP_DIR)
 MODELS_DIR = os.path.join(ROOT_DIR, "models")
-SETTINGS_PATH = os.path.join(ROOT_DIR, "settings.json")
-LOG_PATH = os.path.join(ROOT_DIR, "live_subtitles.log")
+IS_MAC = sys.platform == "darwin"
+# A Mac app must not write inside itself, so its settings live in the Library.
+DATA_DIR = (os.path.expanduser("~/Library/Application Support/Live Subtitles") if IS_MAC
+            else ROOT_DIR)
+os.makedirs(DATA_DIR, exist_ok=True)
+SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
+LOG_PATH = os.path.join(DATA_DIR, "live_subtitles.log")
 
 # Everything needed is in the models folder: never call out to the internet.
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -111,7 +117,7 @@ TRANSCRIPT_DIR = os.path.join(documents_dir(), "Subtitles")
 DEFAULT_SETTINGS = {
     "model": "accurate",       # "accurate" (small.en) or "fast" (base.en)
     "auto_fallback": True,     # switch to the fast model if the PC can't keep up
-    "font_size": 20,
+    "font_size": 26 if IS_MAC else 20,
     "opacity": 0.85,
     "save_transcript": True,
     "device": "",              # "" = follow the Windows default output
@@ -341,6 +347,71 @@ class LoopbackCapture:
         self._stop.set()
         with self._lock:
             self._close_locked()
+
+
+class MacCapture:
+    """Records what this Mac is playing, through the Swift helper in mac/."""
+
+    PERMISSION = ("Allow Live Subtitles under System Settings > Privacy & Security > "
+                  "Screen & System Audio Recording, then reopen it")
+
+    def __init__(self, on_audio, on_status, device_hint=""):
+        self.on_audio = on_audio
+        self.on_status = on_status
+        self.device_hint = ""            # macOS captures all sound; nothing to choose
+        self.device_name = None
+        self._proc = None
+        self._stop = threading.Event()
+        self.helper = os.path.join(os.path.dirname(ROOT_DIR), "MacOS", "audio-capture")
+
+    def list_devices(self):
+        return []
+
+    def restart(self):
+        proc = self._proc
+        if proc is not None:
+            proc.terminate()             # the capture loop starts a new one
+
+    def start(self):
+        threading.Thread(target=self._run, name="mac-capture", daemon=True).start()
+
+    def _run(self):
+        args = [self.helper]
+        while not self._stop.is_set():
+            try:
+                problem = self._capture(args)
+            except OSError as e:
+                problem = f"Could not start sound capture: {e}"
+            if self._stop.is_set():
+                break
+            if problem:
+                log.warning("Sound capture: %s", problem)
+                self.device_name = None
+                self.on_status("audio", None, problem)
+            args = [self.helper, "--no-prompt"]      # only ask for permission once
+            self._stop.wait(3.0)
+
+    def _capture(self, args):
+        proc = self._proc = subprocess.Popen(
+            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        first = proc.stderr.readline().decode("utf-8", "replace").strip()
+        if first == "READY":
+            self.device_name = "this Mac"
+            log.info("Audio source: this Mac")
+            self.on_status("audio", self.device_name)
+            while True:
+                data = proc.stdout.read(3200)        # 50 ms of 16 kHz float32
+                if len(data) < 3200:
+                    break
+                self.on_audio(np.frombuffer(data, dtype=np.float32))
+            first = proc.stderr.readline().decode("utf-8", "replace").strip()
+        code = proc.wait()
+        return self.PERMISSION if code == 3 else (first or f"Sound capture stopped ({code})")
+
+    def stop(self):
+        self._stop.set()
+        if self._proc is not None:
+            self._proc.terminate()
 
 
 class FileSource:
@@ -686,10 +757,34 @@ def split_at_quietest(audio, search_sec=4.0, win_sec=0.1):
 # Subtitle window
 # --------------------------------------------------------------------------- #
 
+UI_FONT = "Helvetica Neue" if IS_MAC else "Segoe UI"
+SMALL = 12 if IS_MAC else 9
 BG = "#141414"
 FG_FINAL = "#ffffff"
 FG_LIVE = "#a9b8c8"
 FG_DIM = "#8a8a8a"
+
+
+def mac_float_over_everything():
+    """Keep the bar above full-screen apps on every desktop, without a Dock icon."""
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    ptr = ctypes.c_void_p
+    for f in (objc.objc_getClass, objc.sel_registerName):
+        f.restype, f.argtypes = ptr, [ctypes.c_char_p]
+
+    def send(obj, name, *args, types=(), result=ptr):
+        call = ctypes.CFUNCTYPE(result, ptr, ptr, *types)(("objc_msgSend", objc))
+        return call(obj, objc.sel_registerName(name), *args)
+
+    app = send(objc.objc_getClass(b"NSApplication"), b"sharedApplication")
+    if send(app, b"activationPolicy", result=ctypes.c_long) != 1:
+        send(app, b"setActivationPolicy:", 1, types=(ctypes.c_long,), result=ctypes.c_bool)
+    windows = send(app, b"windows")
+    for i in range(send(windows, b"count", result=ctypes.c_ulong)):
+        w = send(windows, b"objectAtIndex:", i, types=(ctypes.c_ulong,))
+        # canJoinAllSpaces | fullScreenAuxiliary; level 25 = above normal windows
+        send(w, b"setCollectionBehavior:", 1 | 256, types=(ctypes.c_ulong,), result=None)
+        send(w, b"setLevel:", 25, types=(ctypes.c_long,), result=None)
 
 
 class SubtitleWindow:
@@ -701,7 +796,7 @@ class SubtitleWindow:
         self.source = source
         self.ui_q = ui_queue
         self.finals, self.partial = [], ""
-        self.model_key, self.audio_name = None, None
+        self.model_key, self.audio_name, self.audio_problem = None, None, None
         self.error, self.notice, self.notice_until = None, None, 0.0
         self.transcript = None
 
@@ -718,17 +813,17 @@ class SubtitleWindow:
         header = tk.Frame(frame, bg=BG)
         header.pack(fill="x")
         self.status = tk.Label(header, text="Starting…", fg=FG_DIM, bg=BG,
-                               font=("Segoe UI", 9), anchor="w")
+                               font=(UI_FONT, SMALL), anchor="w")
         self.status.pack(side="left", fill="x", expand=True)
-        close = tk.Label(header, text="✕", fg=FG_DIM, bg=BG, font=("Segoe UI", 10), cursor="hand2")
+        close = tk.Label(header, text="✕", fg=FG_DIM, bg=BG, font=(UI_FONT, SMALL + 1), cursor="hand2")
         close.pack(side="right", padx=(8, 0))
         close.bind("<Button-1>", lambda e: self.quit())
-        menu_btn = tk.Label(header, text="☰", fg=FG_DIM, bg=BG, font=("Segoe UI", 10), cursor="hand2")
+        menu_btn = tk.Label(header, text="☰", fg=FG_DIM, bg=BG, font=(UI_FONT, SMALL + 1), cursor="hand2")
         menu_btn.pack(side="right")
         menu_btn.bind("<Button-1>", self.show_menu)
 
         import tkinter.font as tkfont
-        self.font = tkfont.Font(root=root, family="Segoe UI", size=settings["font_size"])
+        self.font = tkfont.Font(root=root, family=UI_FONT, size=settings["font_size"])
         self.text = tk.Text(frame, bg=BG, fg=FG_FINAL, wrap="none", height=2, width=10, bd=0,
                             highlightthickness=0, padx=0, pady=2, cursor="fleur",
                             font=self.font, spacing1=2)
@@ -739,7 +834,7 @@ class SubtitleWindow:
         self.text.tag_configure("live", foreground=FG_LIVE)
         self.text.tag_configure("hint", foreground=FG_DIM)
 
-        grip = tk.Label(root, text="◢", fg="#4a4a4a", bg=BG, font=("Segoe UI", 9), cursor="size_nw_se")
+        grip = tk.Label(root, text="◢", fg="#4a4a4a", bg=BG, font=(UI_FONT, SMALL), cursor="sizing" if IS_MAC else "size_nw_se")
         grip.place(relx=1.0, rely=1.0, anchor="se")
         grip.bind("<ButtonPress-1>", self._start_resize)
         grip.bind("<B1-Motion>", self._do_resize)
@@ -751,6 +846,9 @@ class SubtitleWindow:
             w.bind("<ButtonRelease-1>", lambda e: (self._remember_geometry(), "break")[1])
         for w in (frame, header, self.status, self.text, grip, menu_btn):
             w.bind("<Button-3>", self.show_menu)
+            if IS_MAC:                   # right-click is button 2 in Tk 8 on a Mac
+                w.bind("<Button-2>", self.show_menu)
+                w.bind("<Control-Button-1>", self.show_menu)
         self.text.bind("<Double-Button-1>", lambda e: "break")
         self.text.bind("<Triple-Button-1>", lambda e: "break")
 
@@ -759,16 +857,16 @@ class SubtitleWindow:
         self.render()
         self.update_status()
         root.after(50, self._poll)
-        root.after(2000, self._keep_on_top)
+        root.after(200 if IS_MAC else 2000, self._keep_on_top)
 
     # -- layout ----------------------------------------------------------------- #
     def _chrome_height(self):
         import tkinter.font as tkfont
-        return tkfont.Font(family="Segoe UI", size=9).metrics("linespace") + 22
+        return tkfont.Font(family=UI_FONT, size=SMALL).metrics("linespace") + 22
 
     def _line_height(self, size=None):
         import tkinter.font as tkfont
-        f = tkfont.Font(family="Segoe UI", size=size or self.settings["font_size"])
+        f = tkfont.Font(family=UI_FONT, size=size or self.settings["font_size"])
         return f.metrics("linespace") + 2
 
     def _fit_lines(self):
@@ -818,7 +916,9 @@ class SubtitleWindow:
 
     def _keep_on_top(self):
         self.root.attributes("-topmost", True)
-        self.root.after(2000, self._keep_on_top)
+        if IS_MAC:
+            mac_float_over_everything()
+        self.root.after(200 if IS_MAC else 2000, self._keep_on_top)
 
     # -- menu ------------------------------------------------------------------- #
     def _build_menu(self):
@@ -856,7 +956,7 @@ class SubtitleWindow:
     def _fill_audio_menu(self):
         am = self.audio_menu
         am.delete(0, "end")
-        am.add_radiobutton(label="Windows default output", value="", variable=self.device_var,
+        am.add_radiobutton(label="Everything playing on this Mac" if IS_MAC else "Windows default output", value="", variable=self.device_var,
                            command=self.change_device)
         try:
             names = self.source.list_devices()
@@ -922,7 +1022,10 @@ class SubtitleWindow:
 
     def open_transcripts(self):
         os.makedirs(TRANSCRIPT_DIR, exist_ok=True)
-        os.startfile(TRANSCRIPT_DIR)
+        if IS_MAC:
+            subprocess.Popen(["open", TRANSCRIPT_DIR])
+        else:
+            os.startfile(TRANSCRIPT_DIR)
 
     def clear(self):
         self.finals, self.partial = [], ""
@@ -972,7 +1075,7 @@ class SubtitleWindow:
         elif self.transcriber.paused:
             text, colour = "⏸  Paused  (right-click → Resume)", "#ffd180"
         elif not self.audio_name:
-            text, colour = "No speakers or headphones found – connect one and it will start automatically", "#ffd180"
+            text, colour = self.audio_problem or "No speakers or headphones found – connect one and it will start automatically", "#ffd180"
         else:
             model = "accurate" if self.model_key == "accurate" else "fast"
             text, colour = f"●  Listening to {self.audio_name}  ·  {model} model  ·  right-click for options", FG_DIM
@@ -1016,6 +1119,7 @@ class SubtitleWindow:
                     save_settings(self.settings)
                 elif kind == "audio":
                     self.audio_name = msg[1]
+                    self.audio_problem = msg[2] if len(msg) > 2 else None
                 elif kind == "error":
                     self.error = msg[1]
                 elif kind == "notice":
@@ -1046,7 +1150,14 @@ class SubtitleWindow:
 # --------------------------------------------------------------------------- #
 
 def already_running():
-    if sys.platform != "win32":
+    if IS_MAC:
+        import fcntl
+        global _lock_file                # stays open (and locked) until we exit
+        _lock_file = open(os.path.join(DATA_DIR, "lock"), "w")
+        try:
+            fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
         return False
     ctypes.windll.kernel32.CreateMutexW(None, False, "LiveSubtitles.SingleInstance")
     return ctypes.windll.kernel32.GetLastError() == 183   # ERROR_ALREADY_EXISTS
@@ -1104,7 +1215,8 @@ def main():
     if args.test_audio:
         source = FileSource(args.test_audio, transcriber.feed, on_status)
     else:
-        source = LoopbackCapture(transcriber.feed, on_status, settings["device"])
+        capture = MacCapture if IS_MAC else LoopbackCapture
+        source = capture(transcriber.feed, on_status, settings["device"])
 
     if args.list_devices:
         print("\n".join(source.list_devices()) or "No output devices found")
