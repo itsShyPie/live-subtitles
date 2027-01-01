@@ -1,7 +1,7 @@
 # Live Subtitles
 
-Real-time English subtitles for Microsoft Teams calls, or anything else playing on a Windows PC. Speech
-is recognised on the computer itself, so no audio leaves it and there's no account to set up.
+Real-time English subtitles for Microsoft Teams calls, or anything else playing on a Windows PC or
+Mac. Speech is recognised on the computer itself, so no audio leaves it and there's no account to set up.
 
 Personal project, started December 2026.
 
@@ -17,20 +17,37 @@ Personal project, started December 2026.
 
 ## Download and run
 
-Needs Windows 10 or 11 (64-bit). It doesn't run on macOS or Linux.
+Get the zip for your computer from the [latest release](../../releases/latest).
 
-1. Download `LiveSubtitles-windows.zip` from the [latest release](../../releases/latest).
-2. Right-click the zip, choose **Extract All**, and open the extracted folder.
-3. Double-click `Start Subtitles.bat`.
+### Windows
+
+Needs Windows 10 or 11 (64-bit).
+
+1. Download `LiveSubtitles-windows.zip`, right-click it, choose **Extract All**, and open the folder.
+2. Double-click `Start Subtitles.bat`.
 
 There's nothing to install and no admin rights are needed. The program isn't code-signed, so Windows may
 warn you first; to run it anyway, choose **More info > Run anyway**. Some work laptops block it.
 
-Right-click the bar for all the options. If nothing appears during a call, check which speaker Teams is
-using (**Settings > Devices**) and pick the same one under **Listen to**.
+If nothing appears during a call, check which speaker Teams is using (**Settings > Devices**) and pick the
+same one under **Listen to** in the right-click menu.
+
+### Mac (beta)
+
+Needs an Apple silicon Mac (M1 or newer) with macOS 14 or later.
+
+1. Download `LiveSubtitles-macos.zip`, open it, and drag **Live Subtitles** to your Applications folder.
+2. Open it. macOS will block it the first time because the app isn't registered with Apple. To allow it,
+   go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+3. When macOS asks, allow **Screen & System Audio Recording**, then quit and reopen the app. This is how
+   it hears the call; it doesn't use or save the picture.
+
+macOS may ask for that permission again from time to time. Tested automatically on macOS 15 and 26, but
+not yet in a real Teams call on a Mac.
 
 ## Good to know
 
+- Right-click the bar for all the options.
 - It hears your speakers or headphones, not your microphone, so your own voice isn't subtitled.
 - It doesn't show who is speaking, and it makes mistakes, especially with overlapping voices or poor
   audio. Don't rely on it where accuracy is critical.
@@ -39,7 +56,7 @@ using (**Settings > Devices**) and pick the same one under **Listen to**.
 
 ## How it works
 
-- **Capture:** records what Windows is playing through WASAPI loopback and resamples it to 16 kHz.
+- **Capture:** WASAPI loopback on Windows; a small Swift helper using ScreenCaptureKit on macOS.
 - **Segmentation:** Silero VAD finds the pauses between sentences, so background noise doesn't hold a
   line open.
 - **Recognition:** Whisper `small.en` or `base.en`, quantised to int8. Whisper normally pads every
@@ -49,7 +66,7 @@ using (**Settings > Devices**) and pick the same one under **Listen to**.
 
 ## Run from source
 
-Needs Python 3.12 on Windows.
+On Windows, with Python 3.12:
 
 ```bash
 pip install -r requirements.txt
@@ -58,13 +75,16 @@ hf download Systran/faster-whisper-base.en --local-dir models/base.en
 python app/live_subtitles.py
 ```
 
+On a Mac with Xcode's command-line tools, `bash mac/build.sh` builds the whole app into `dist/`.
+
 ## Built with
 
-Python, faster-whisper (CTranslate2), Silero VAD, PyAudioWPatch, NumPy, Tkinter
+Python, faster-whisper (CTranslate2), Silero VAD, PyAudioWPatch, ScreenCaptureKit (Swift), NumPy, Tkinter
 
 An AI coding agent (Claude) wrote the code.
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE). The download also includes other software under its own licences, listed in
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not affiliated with Microsoft.
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not affiliated with
+Microsoft or Apple.

@@ -18,6 +18,7 @@ for m in "small.en d1d751a5f8271d482d14ca55d9e2deeebbae577f" "base.en 3d3d5dee26
 done
 # PyAV bundles GPL video encoders and isn't used (see app/live_subtitles.py)
 "$RT/bin/python3.12" -m pip uninstall -q -y av pip
+test -f "$RT/lib/python3.12/LICENSE.txt" || { echo "Python licence missing"; exit 1; }
 find "$RT/bin" -mindepth 1 ! -name python3.12 -delete
 rm -rf "$RT/include" "$RT/share"
 mkdir "$R/app"; cp app/live_subtitles.py "$R/app/"; cp -R licenses "$R/"; cp LICENSE THIRD-PARTY-NOTICES.md "$R/"

@@ -802,13 +802,10 @@ class SubtitleWindow:
 
         root = self.root = tk.Tk()
         root.title("Live Subtitles")
-        if IS_MAC:      # a borderless window; overrideredirect alone keeps the title bar
-            root.withdraw()
-            root.tk.call("::tk::unsupported::MacWindowStyle", "style", root._w, "plain", "none")
-        else:
+        if not IS_MAC:           # on a Mac this only works once the window exists
             root.overrideredirect(True)
         root.attributes("-topmost", True)
-        root.attributes("-alpha", settings["opacity"])
+        root.attributes("-alpha", 0.0 if IS_MAC else settings["opacity"])
         root.configure(bg=BG)
         root.report_callback_exception = lambda *a: log.error("UI error", exc_info=a)
 
@@ -861,11 +858,9 @@ class SubtitleWindow:
         self.render()
         self.update_status()
         if IS_MAC:
-            root.deiconify()
-            root.after(150, self._place_window)      # macOS ignores the first position
-            root.after(600, lambda: log.info("Window %s", root.geometry()))
+            root.after(300, self._mac_borderless)
         root.after(50, self._poll)
-        root.after(200 if IS_MAC else 2000, self._keep_on_top)
+        root.after(500 if IS_MAC else 2000, self._keep_on_top)
 
     # -- layout ----------------------------------------------------------------- #
     def _chrome_height(self):
@@ -884,6 +879,14 @@ class SubtitleWindow:
             self._lines = lines
             self.text.configure(height=lines)
         self.root.after_idle(self.render)       # width may have changed: re-wrap
+
+    def _mac_borderless(self):
+        self.root.withdraw()
+        self.root.overrideredirect(True)
+        self.root.deiconify()
+        self._place_window()
+        self.root.attributes("-alpha", self.settings["opacity"])
+        self.root.after(500, lambda: log.info("Window %s", self.root.geometry()))
 
     def _place_window(self):
         g = self.settings.get("geometry")

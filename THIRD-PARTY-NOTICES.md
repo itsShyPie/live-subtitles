@@ -1,19 +1,19 @@
 # Third-party software
 
-The Windows download contains the following software. The repository itself contains none of it apart from the licence texts in `licenses/`.
+The Windows and Mac downloads contain the following software. The repository itself contains none of it apart from the licence texts in `licenses/`.
 
-Licence texts are in `licenses/`, in `runtime/LICENSE.txt` (Python and its components), and inside each package's folder under `runtime/Lib/site-packages`.
+Licence texts are in `licenses/`, in the `runtime` folder (Python and its components), and inside each package's folder in `runtime`'s `site-packages`.
 
 | Component | Licence |
 |---|---|
 | Python 3.12 (python-build-standalone) | PSF-2.0 and others |
 | Whisper small.en and base.en models (OpenAI, converted by Systran) | MIT |
 | Silero VAD (included in faster-whisper) | MIT |
-| Microsoft Visual C++ runtime DLLs | Microsoft redistributable terms |
+| Microsoft Visual C++ runtime DLLs (Windows only) | Microsoft redistributable terms |
 | Intel OpenMP runtime (included in ctranslate2) | Intel redistributable terms |
 | anyio 4.16.0 | MIT |
 | click 8.5.1 | BSD-3-Clause |
-| colorama 0.4.6 | BSD-3-Clause |
+| colorama 0.4.6 (Windows only) | BSD-3-Clause |
 | ctranslate2 4.9.3 | MIT |
 | faster-whisper 1.2.1 | MIT |
 | filelock 4.6.1 | MIT |
@@ -29,7 +29,7 @@ Licence texts are in `licenses/`, in `runtime/LICENSE.txt` (Python and its compo
 | onnxruntime 1.32.0 | MIT |
 | packaging 26.4 | Apache-2.0 OR BSD-2-Clause |
 | protobuf 7.37.0 | BSD-3-Clause |
-| PyAudioWPatch 0.2.12.9 | Apache-2.0 |
+| PyAudioWPatch 0.2.12.9 (Windows only) | Apache-2.0 |
 | PyYAML 6.0.5 | MIT |
 | tokenizers 0.23.3 | Apache-2.0 |
 | tqdm 4.70.2 | MPL-2.0 AND MIT |
