@@ -802,7 +802,11 @@ class SubtitleWindow:
 
         root = self.root = tk.Tk()
         root.title("Live Subtitles")
-        root.overrideredirect(True)
+        if IS_MAC:      # a borderless window; overrideredirect alone keeps the title bar
+            root.withdraw()
+            root.tk.call("::tk::unsupported::MacWindowStyle", "style", root._w, "plain", "none")
+        else:
+            root.overrideredirect(True)
         root.attributes("-topmost", True)
         root.attributes("-alpha", settings["opacity"])
         root.configure(bg=BG)
@@ -856,13 +860,17 @@ class SubtitleWindow:
         self._place_window()
         self.render()
         self.update_status()
+        if IS_MAC:
+            root.deiconify()
+            root.after(150, self._place_window)      # macOS ignores the first position
+            root.after(600, lambda: log.info("Window %s", root.geometry()))
         root.after(50, self._poll)
         root.after(200 if IS_MAC else 2000, self._keep_on_top)
 
     # -- layout ----------------------------------------------------------------- #
     def _chrome_height(self):
         import tkinter.font as tkfont
-        return tkfont.Font(family=UI_FONT, size=SMALL).metrics("linespace") + 22
+        return tkfont.Font(family=UI_FONT, size=SMALL).metrics("linespace") + (28 if IS_MAC else 22)
 
     def _line_height(self, size=None):
         import tkinter.font as tkfont
@@ -918,7 +926,7 @@ class SubtitleWindow:
         self.root.attributes("-topmost", True)
         if IS_MAC:
             mac_float_over_everything()
-        self.root.after(200 if IS_MAC else 2000, self._keep_on_top)
+        self.root.after(2000, self._keep_on_top)
 
     # -- menu ------------------------------------------------------------------- #
     def _build_menu(self):
