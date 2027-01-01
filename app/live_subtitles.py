@@ -883,6 +883,8 @@ class SubtitleWindow:
     def _mac_borderless(self):
         self.root.withdraw()
         self.root.overrideredirect(True)
+        self.root.update_idletasks()
+        mac_float_over_everything()      # must come before showing it, or full-screen apps hide it
         self.root.deiconify()
         self._place_window()
         self.root.attributes("-alpha", self.settings["opacity"])
