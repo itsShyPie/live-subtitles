@@ -1,0 +1,7 @@
+runtime/
+models/
+__pycache__/
+settings.json*
+live_subtitles.log*
+*.zip
+*.wav
