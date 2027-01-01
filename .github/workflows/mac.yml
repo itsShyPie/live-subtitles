@@ -1,7 +1,8 @@
 name: Mac build
 on:
   push:
-    branches: [macos]
+    branches: [main]
+    paths: [app/**, mac/**, requirements.txt, .github/workflows/mac.yml]
   workflow_dispatch:
 permissions:
   contents: read
